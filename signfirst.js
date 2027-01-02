@@ -139,7 +139,9 @@ function css(){
 function shut(){ if (!SH) return; try { SH.el.remove(); } catch (e) {} D.removeEventListener('keydown', key, true); SH = null; }
 function key(e){ if (e.key === 'Escape' && SH) { e.stopPropagation(); shut(); } }
 function sheet(x, to, then){
-  var p = proj(x); if (!p || p.id == null) return null; shut(); css(); try { if (W._gcAuto5 && W._gcAuto5.refresh) W._gcAuto5.refresh(); } catch (e) {}
+  var p = proj(x); if (!p || p.id == null) return null;
+  if (to && SF.isDone(to)) { var JT = W._gcJobTrail; try { if (JT && JT.ready() && JT.canSee(p)) { shut(); return JT.openOn(p.id) ? D.getElementById('gc-jt-co') : JT.closeout(p.id); } } catch (e) { warn(e); } }   /* patch JOBTRAIL: finishing a job has one screen: "Close out job" shows the signature with everything else that is missing */
+  shut(); css(); try { if (W._gcAuto5 && W._gcAuto5.refresh) W._gcAuto5.refresh(); } catch (e) {}
   var el = D.createElement('div'); el.id = 'gc-sf'; ['data-gc-keep', 'data-gcnav-ignore', 'data-gc-pu-own'].forEach(function(a){ el.setAttribute(a, '1'); }); el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Not signed yet'); el.setAttribute('data-pid', s(p.id));
   SH = { el: el, pid: s(p.id), to: to && SF.isDone(to) ? 'done' : to ? 'start' : SF.isWork(p.status) ? 'done' : 'start', then: then, po: false, busy: false, msg: '', bad: false }; if (!to) SH.look = true;
   D.body.appendChild(el); D.addEventListener('keydown', key, true); el.addEventListener('click', onClick); el.addEventListener('keydown', function(e){ e.stopPropagation(); }); draw(); return el;

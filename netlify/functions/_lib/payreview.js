@@ -435,6 +435,10 @@ function jobStage(p, f){
   if (n2(p.pct) >= 100) return { k: 'work_done', label: 'Work done (100 %) — not Complete', missing: miss };
   return { k: 'open', label: s(p.status) || 'Open', missing: miss };
 }
+/* patch JOBTRAIL (owner 12/28: "there has to be a trace for it to be approved as final" · "he can't finish job and turn in without all expenses checked"):
+   f.trail = jobtrail-core.js hold(): what is missing. After the money, before anything is written; "Close out anyway" does not pass it. Only an
+   Admin's reason (trailWaive) or, for a job from before the start, the office's one tap (trailOlder) lifts it: both are already in the hold. */
+function trailNo(p, f, free){ var h = f && (free && f.trailFree && /warrant|no.?charge|call.?back|good.?will|courtesy|\bfree\b|\bredo\b|touch.?up|donat/i.test(s(f.whyFree)) ? f.trailFree : f.trail); return h && h.ok === false && !isDone(p && p.status) ? { ok: false, trail: h, msg: h.say } : null; }
 function logLine(p, line){ return arr(p && p.closeoutLog).concat([line]).slice(-50); }
 /* ✅ Complete pressed. who: { name, id, email, admin, office } (the signed-in person), facts as closeoutChecklist, now ISO.
    → { ok, final, patch, missing, msg }. Only the job's PM's press makes it Complete (final); an admin / office press after the checklist
@@ -447,6 +451,7 @@ function pressComplete(p, who, f, now, force){
   if (f && f.money && f.money.ok === false && !isDone(p.status)) return { ok: false, money: f.money, msg: f.money.msg };   /* COMPLETE GATE: never while money is open — not even "Close out anyway" (a job already Completed keeps its status; its PM may still confirm the closeout) */
   /* patch CLOSEPHONE: no-charge work: one short reason, kept with the name and the day */
   var free = noCharge(f) && !isDone(p.status), why = s(f && f.whyFree).slice(0, 60); if (free && why.length < 3) return { ok: false, needWhy: true, msg: 'Type why it was no charge (for example: warranty), then tap Close out job again.' };
+  var tn = trailNo(p, f, free); if (tn) return tn;   /* patch JOBTRAIL */
   var miss = closeoutMissing(f), blk = miss.filter(function(x){ return x.req === true; }), staff = !pm && (who.admin === true || who.office === true);   /* CLOSEOUT2: blk = what stops it (the money) */
   /* STAFFCLOSE (owner 12/15: "admin can closeout anything they want … office can closeout too"): an admin / the office closes out any
      job — the checklist passing, or "Close out anyway" (force) with what was still open logged; the PM closes out their own */
@@ -480,6 +485,7 @@ function waiveCloseout(p, who, f, pmActive, reason, now){
   if (pmActive) return { ok: false, refused: true, msg: (pmNameOf(p) || 'The PM') + ' is still active — the PM closes out the job.' };
   if (!s(reason)) return { ok: false, msg: 'Say why the PM closeout is waived (for the log).' };
   if (f && f.money && f.money.ok === false && !isDone(p.status)) return { ok: false, money: f.money, msg: f.money.msg };   /* COMPLETE GATE */
+  var tn = trailNo(p, f, false); if (tn) return tn;   /* patch JOBTRAIL */
   var miss = closeoutBlocking(f); if (miss.length) return { ok: false, missing: miss, msg: 'Not complete yet — waiting on: ' + miss.map(function(x){ return x.l; }).join('; ') };   /* CLOSEOUT2: the money only */
   var by = s(who.name) || low(who.email), day = memDay(now);
   return { ok: true, final: true, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || now, completedBy: by, completedById: s(who.id), completedByRole: 'admin',
@@ -502,6 +508,7 @@ function paidCloseout(p, mo, f, lastPay, picked, now){
   if (!mo || mo.ok !== true || !(n2(mo.billed) > 0.005)) return { ok: false, why: mo && mo.msg ? mo.msg : 'nothing billed yet' };
   if (mo.onlyDeposits) return { ok: false, why: 'only payments so far and no contract amount — add the contract amount' };   /* patch ACCTANS */
   if (f && n2(f.retainageHeld) > 0.005) return { ok: false, why: money(f.retainageHeld) + ' retainage still held' };
+  if (f && f.trail && f.trail.ok === false && f.trail.older !== true) return { ok: false, trail: f.trail, why: f.trail.paidLabel || 'Paid, papers missing' };   /* patch JOBTRAIL: the payment is recorded; the job is Completed as soon as they are there. A job from before goes on as it did */
   var lp = s(lastPay), pk = s(picked);
   if (pk && !(lp && lp > pk)) return { ok: false, why: 'a person picked the status after the last payment', picked: pk };
   /* r294: the Central day of the last payment (a payment at 8 PM Chicago is that day's money, not tomorrow's UTC day) */
@@ -515,16 +522,17 @@ function paidCloseout(p, mo, f, lastPay, picked, now){
 /* every save of the jobs list: a job newly set to Complete / Completed / Closed WITHOUT the PM's closeout is put back to what it was
    (pipeline drag, status dropdowns, bulk edits, 100 %, automations, stage sync) and marked closeoutAsk — the PM's to-do.
    prev: { id: status } as last saved. → { list, reverted: [{ id, name, from, to, pm }] } */
-function guardSave(prev, list, who, via, now, staff, moneyOf){
+function guardSave(prev, list, who, via, now, staff, moneyOf, trailOf){
   prev = prev || {}; now = s(now) || new Date().toISOString(); var reverted = [], blocked = [];
   var out = (Array.isArray(list) ? list : []).map(function(p){
     if (!p || typeof p !== 'object' || !p.id || !isDone(p.status)) return p;
     var was = prev[s(p.id)]; if (was === undefined || isDone(was) || p.importedHistory === true) return p;
     /* COMPLETE GATE (owner 12/17): newly set Complete / Completed / Closed / Done while money is open → put back, whoever / whatever set it
        (status picker, board drag, voice, 100 %, automations, the PM's own closeout, an admin) — jobs already Completed stay as they are */
-    var mo = typeof moneyOf === 'function' ? moneyOf(p) : null;
+    var mo = typeof moneyOf === 'function' ? moneyOf(p) : null, tr = null;
+    if (!(mo && mo.ok === false) && typeof trailOf === 'function') { tr = trailOf(p); if (tr && tr.ok === false && !(tr.older === true && s(p.pmCloseout && p.pmCloseout.how) === 'paid')) mo = { ok: false, msg: tr.say, trail: tr }; }   /* patch JOBTRAIL: the same for its papers and the expenses check, however it is set */
     if (mo && mo.ok === false) {
-      blocked.push({ id: s(p.id), name: s(p.name), from: was, to: s(p.status), msg: mo.msg, money: mo });
+      blocked.push({ id: s(p.id), name: s(p.name), from: was, to: s(p.status), msg: mo.msg, money: mo.trail ? null : mo, trail: mo.trail || null });
       var q = Object.assign({}, p, { status: was, completeBlocked: { at: now, by: s(who) || 'the CRM', via: s(via) || 'save', wanted: s(p.status), msg: mo.msg }, updatedAt: now });
       ['completedAt', 'completionDate', 'completedBy', 'completedByRole', 'completedById', '_completedAt', '_manualComplete', 'pmCloseout'].forEach(function(k){ delete q[k]; });
       return q;

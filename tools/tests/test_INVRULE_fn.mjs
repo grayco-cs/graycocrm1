@@ -21,7 +21,7 @@ Object.assign(W.STAFF_TOKENS, { 'Bearer good-apm': APM, 'Bearer good-super': SUP
 for (const [email, name] of [[APM, 'Avery Apm'], [SUP, 'Sam Super'], [OFF, 'Olive Office']]) W.TABLES.gc_staff.push({ email, name, role: 'staff', active: true });
 const TOK = { pm: 'Bearer good-pm', admin: 'Bearer good-admin', apm: 'Bearer good-apm', super: 'Bearer good-super', office: 'Bearer good-office' };
 const users0 = W.get('users').concat([{ id: 'UA', name: 'Avery Apm', email: APM, role: 'APM', active: true }, { id: 'US', name: 'Sam Super', email: SUP, role: 'Superintendent', active: true }, { id: 'UO', name: 'Olive Office', email: OFF, role: 'Office Manager', active: true }]);
-const jobs0 = W.get('projects');
+const jobs0 = W.get('projects').map(p => Object.assign({ expCheck: { at: '2026-12-01T15:00:00Z', by: 'Made-up PM', n: 0, none: true } }, p));   /* patch JOBTRAIL: the job's expenses are checked, so its final invoice may go */
 const inv = (id, o) => Object.assign({ id, pid: S.pid, invNum: id, type: 'client', amt: 900, status: 'sent', createdAt: new Date(Date.now() - 60000).toISOString(), date: new Date().toISOString().slice(0, 10), dueDate: '2027-03-15', client: 'Sample Customer' }, o);
 const fresh = () => { C._reset(); if (W.resetCaches) W.resetCaches(); };
 const setup = (iso, l, o) => { o = o || {}; W.setAt(iso); W.put('users', users0); W.put('projects', jobs0.map(p => p.id === S.pid ? Object.assign({}, p, o.job) : p)); W.put('invs', l()); W.put('invoices', []); W.put('changeOrders', o.cos || []); W.put('gc_approval_queue', o.cards || []); W.put('gc_office_tasks', []); W.put('gc_appr_trust', o.trust || {}); W.put('gc_cust_quiet', {}); W.RESEND.length = 0; fresh(); };

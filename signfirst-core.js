@@ -83,6 +83,7 @@ function signOf(p, X){
   var o = obj(p.contractOverride); if (s(o.state) === 'signed' && o.valueOnly !== true) return { at: s(o.at), who: s(o.by) + ' (Admin)', via: 'admin', ref: '' };
   (X.reqs[s(p.id)] || []).forEach(function(r){ var k = low(r.kind); if (r.status === 'signed' && k !== 'change_order' && (k === 'estimate' || k === 'contract' || /^dl_(contract|gcb_contract)/.test(s(r.refId)) || AUTH.test(low(r.title) + ' ' + low(r.refId)) && !OTHER.test(low(r.title)))) add(obj(r.signed).at || r.signedAt, obj(r.signed).name, 'portal', obj(r.signed).docRef); });
   var ps = obj(obj(p.paperSigned).contract); if (s(ps.at) && !ps.undone) add(ps.at, 'on paper' + (s(ps.by) ? ', put in by ' + s(ps.by) : ''), 'paper', ps.ref);
+  if (!U && low(p.contractStatus) === 'signed' && /^https?:\/\/\S+\.\S/i.test(s(p.contractUrl))) add(p.contractSignedAt, p.contractSignedBy, 'link', p.contractUrl);   /* Edit Project: "Paste link to the signed contract" */
   var cs = p.contractSigned; if (cs && typeof cs === 'object' && s(cs.at)) add(cs.at, cs.by || cs.name || p.contractSignedBy, 'portal', cs.ref || cs.file);
   else if (s(p.contractSignedAt) && (s(p.contractSignedVia) || s(p.contractSignedDoc) || s(p.contractSignedBy) || Object.keys(obj(p.esign)).length)) add(p.contractSignedAt, p.contractSignedBy, s(p.contractSignedVia) || 'signed', p.contractSignedDoc);
   estsOf(p, X).forEach(function(e){ if (estSig(e)) add(e.signedAt || e.contractSignedAt, e.signedBy || e.contractSignedBy, 'estimate', e.signedDocRef); });

@@ -360,7 +360,7 @@ const PMEM = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === 'u-pm'), PMID = 
 const TD = TODAY;
 /* PAIDCHECKS (owner 12/19): a paid job is Completed by itself — these jobs had their status put back to "active" by a person AFTER the
    payment (statusPickedAt), so the paid-in-full rule leaves them and the manual closeout buttons below can still be checked */
-const goodJob = (id, name, pm, pmEmail) => ({ id, name, status: 'active', pct: 100, pm, pmEmail, contract: 10000, contractStatus: 'signed', client: 'Demo Customer', clientPhone: '9015550160', clientEmail: 'demo.customer@example.test', statusPickedAt: TD + 'T23:59:00.000Z', statusPickedBy: 'Tess Owner' });
+const goodJob = (id, name, pm, pmEmail) => ({ id, name, status: 'active', pct: 100, pm, pmEmail, contract: 10000, contractStatus: 'signed', contractSigned: { at: '2026-11-02T15:00:00Z', by: 'Demo Customer' }, expCheck: { at: TD + 'T12:00:00.000Z', by: pm, role: 'pm', none: true, n: 0 }, client: 'Demo Customer', clientPhone: '9015550160', clientEmail: 'demo.customer@example.test', statusPickedAt: TD + 'T23:59:00.000Z', statusPickedBy: 'Tess Owner' });
 cset('users', [{ id: ACCOUNTS[ADMIN].id, name: 'Tess Owner', email: ADMIN, role: 'Admin', payType: 'owner', active: true },
   { id: 'u-office', name: 'Office Demo', email: OFFICE, role: 'Office', active: true },
   { id: PMID, name: PMNAME, email: PMEM, role: 'PM', active: true }, { id: 'u-gone', name: 'Gone PM', email: 'gone.pm@example.test', role: 'PM', active: false, departed: true }]);
@@ -370,7 +370,10 @@ cset('invs', [inv('IF', 'JF', 'paid'), inv('IM', 'JM', 'sent'), inv('IW', 'JW', 
 cset('invoices', [inv('IF', 'JF', 'paid'), inv('IM', 'JM', 'sent'), inv('IW', 'JW', 'paid'), inv('ID', 'JD', 'paid')]);
 const doc = (id, pid) => ({ id, pid, kind: 'closeout_checklist', name: 'Closeout checklist.pdf' });
 cset('projectDocs', [doc('DF', 'JF'), doc('DM', 'JM'), doc('DW', 'JW'), doc('DD', 'JD')]);
+cset('estimates', ['JF', 'JM', 'JW', 'JD'].map(id => ({ id: 'E-' + id, pid: id, name: 'Demo estimate ' + id, status: 'accepted', customerSigned: true, signedAt: '2026-11-02T15:00:00Z', total: 10000, updatedAt: '2026-11-02T15:00:00Z' })));
 cset('gc_office_tasks', []);
+/* patch JOBTRAIL: the button opens the one Close out job screen; papers: Skip, then Finish */
+const finish = async C => { for (const a of ['dskip', 'finish']) { await C.page().locator('#gc-jt-co [data-trl="' + a + '"]:visible').first().click({ timeout: 6000 }).catch(e => console.log('   (' + a + ': ' + String(e).slice(0, 90) + ')')); await sleep(900); } };
 const AD = await computer('admin-co', { build: BUILD, init: [`try{localStorage.setItem('grayco_user','${ADMIN}');}catch(e){}`] });
 await signIn(AD, ADMIN, 30000);
 await waitFor(AD, () => !!(window._gcPmCloseout && window._crm && (window._crm.projects || []).some(p => p.id === 'JF')), null, 120000); await sleep(3000);
@@ -392,7 +395,7 @@ const factsF = await AD.ev(() => window._gcPmCloseout.facts((window._crm.project
 ok(factsF.invoices === 1 && !factsF.unpaid.length && factsF.closeoutDocs && factsF.contractSigned && factsF.punchOpen === 0, 'F23 the checklist reads the job\'s invoices, papers and punch from the CRM', factsF);
 let cF = await card(AD, 'JF');
 ok(!!cF && /Work done \(100 %\) — not Complete/.test(cF.txt) && cF.btns.includes('complete') && cF.btns.includes('ask') && !cF.btns.includes('confirm'), 'F24 admin, the job\'s Punch & Closeout: "Work done (100 %) — not Complete", ✅ Complete, 📨 Ask the PM' + (realTab ? '' : ' (card mounted by the test)'), cF);
-await openJob(AD, 'JD'); await sleep(800); await press(AD, 'JD', 'complete'); await sleep(1500);
+await openJob(AD, 'JD'); await sleep(800); await press(AD, 'JD', 'complete'); await sleep(1500); await finish(AD); await sleep(1200);
 let cJD = await card(AD, 'JD'), pJD = await projOf(AD, 'JD');
 ok(pJD.status === 'completed' && pJD.pmCloseout && pJD.pmCloseout.how === 'staff' && cJD && cJD.stage === 'final', 'F25 STAFFCLOSE: admin presses ✅ Complete (all done) → Complete (final), closed out by the admin', { st: pJD.status, co: pJD.pmCloseout, card: cJD && cJD.txt.slice(0, 200) });
 const tk = (await AD.ev(() => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'))).find(t => t.id === 'PMCO_JD');
@@ -400,6 +403,7 @@ ok(!tk || tk.done, 'F26 no "Confirm my closeout" to-do for the PM after an admin
 await openJob(AD, 'JF'); await sleep(800); let pF;
 if (SHOTS) { await AD.ev(() => { const c = document.querySelector('[data-pmco-card]'); if (c) c.scrollIntoView({ block: 'center' }); }); await AD.page().screenshot({ path: SHOTS + '/desktop_closeout_waiting_pm.png', fullPage: false }); }
 /* any other way to "Complete" (a pipeline drag / status dropdown / automation all end in the same save) */
+await AD.page().mouse.click(700, 4); await sleep(4000);   /* a person clicked somewhere a few seconds ago: still not their closeout */
 await AD.ev(() => window._setProjects(l => { const u = l.map(p => p.id === 'JF' ? Object.assign({}, p, { status: 'completed' }) : p); try { window._gcApplySync('projects', u); } catch (e) {} return u; })); await sleep(2500);
 const pD = await projOf(AD, 'JF'), cloudD = ((cget('projects') || []).find(p => p.id === 'JF') || {});
 const toastT = await AD.ev(() => (document.querySelector('[data-pmco-toast]') || {}).textContent || '');
@@ -428,7 +432,7 @@ await waitFor(PMC, () => !!(window._gcPmCloseout && window._crm && (window._crm.
 await openJob(PMC, 'JF'); let cP = await card(PMC, 'JF');
 ok(cP && cP.btns.includes('confirm') && /Closeout — waiting on|it stays in Closeout until/.test(cP.txt), 'F32 the PM sees ✅ Confirm my closeout on his job', cP);
 if (SHOTS) { await PMC.page().screenshot({ path: SHOTS + '/desktop_pm_confirm_closeout.png', fullPage: false }); }
-await press(PMC, 'JF', 'confirm'); await sleep(2500);
+await press(PMC, 'JF', 'confirm'); await sleep(1500); await finish(PMC); await sleep(1500);
 pF = await projOf(PMC, 'JF'); cP = await card(PMC, 'JF');
 ok(pF.status === 'completed' && pF.pmCloseout && pF.pmCloseout.how === 'pm' && pF.pmCloseout.by === PMNAME && cP.stage === 'final' && /Complete \(final\)/.test(cP.txt), 'F33 the PM confirms → Complete (final), closed out by ' + PMNAME, pF.pmCloseout);
 for (let i = 0; i < 40 && ((cget('projects') || []).find(p => p.id === 'JF') || {}).status !== 'completed'; i++) await sleep(500);   /* a busy computer saves later: up to 20 seconds */

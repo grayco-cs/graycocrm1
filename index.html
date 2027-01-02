@@ -12148,6 +12148,8 @@ W._gcTypedKeep = {
   /* v in field f is only what the office has or had earlier, and nobody made it that on this page: an old copy came by, not an edit */
   notMade: function(k, id, f, v){ if (noteSave(f)) return false; try { var c = D[k] && D[k].cloud.get(String(id)), h = H(v), e = chOf(k, String(id)); e = e && e.i[K2(f, '')]; return !!c && (h === H(c[f]) || (oldOf(k, String(id), K2(f, ''), '') || []).indexOf(h) >= 0) && !(e && e.p[''] && H(e.p[''].d ? undefined : e.p[''].v) === h); } catch (x) { return false; } },
   clean: function(k, l){ try { return settled(k, l, null); } catch (e) { return l; } },
+  /* patch JOBTRAIL: field f of this record was put back by a rule: what stood there was nobody's typing, so it is not put over again */
+  forget: function(k, id, f){ try { id = String(id); var L = chOf(k, id), q = K2(f, ''); if (!L || !L.i[q]) return false; delete L.i[q]; if (!Object.keys(L.i).length) CH[k].delete(id); chSave(k, id); return true; } catch (e) { return false; } },
   waits: waits,   /* patch STAYSENT: something of this job was changed here and is not known to be in the office */
   /* the device's own waiting list put these changes on the list: they are a person's, and noted like one made now (only where the office's copy had what stood there before) */
   again: function(k, was, now, ok){ try { if (!CHK[k] || !Array.isArray(was) || !Array.isArray(now)) return; var P = new Map(); was.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); }); now.forEach(function(r){ var id = idOf(r), p = id && P.get(id); if (!p || p === r || chOf(k, id)) return; var o = Object.assign({}, p); Object.keys(r).forEach(function(f){ if (ok(id, f)) o[f] = r[f]; }); want(k, id, p, o, true); }); } catch (e) {} },
@@ -14137,7 +14139,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.655-2027-01-01-r410 -->
+<!-- GrayCo CRM Build: 33.655-2027-01-01-r411 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -15127,7 +15129,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.655-2027-01-01-r410");
+  console.log("[GC] Build 33.655-2027-01-01-r411");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -15175,7 +15177,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.655-2027-01-01-r410"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.655-2027-01-01-r411"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -48825,6 +48827,7 @@ function buildTodoItems(){
     p.forEach(function(job){
       if(!job) return;
       var jpct=Math.round(job.pct||job.ccProgressPct||0);
+      if(jpct>=90 && window._gcJobTrail && window._gcJobTrail.pmOwes(job)){ items.push({priority:'high', icon:'\uD83E\uDDFE', pid:job.id, text:'Put in all expenses for '+(job.name||'job'), sub:'Then tap \u201CAll expenses are in\u201D on the close-out screen.', tag:'Expenses', action:"if(window._gcJobTrail)window._gcJobTrail.closeout('"+job.id+"')"}); return; }   /* patch JOBTRAIL: the job's PM */
       if(jpct<100) return;                      // only at 100%
       if(job._manualComplete===true) return;    // already completed
       if(job._costsOwnerReviewed===true) return; // fully done
@@ -156045,11 +156048,14 @@ ST.call(window, clearPhantoms, 9000); SI.call(window, function(){ if(!document.h
 var lastInput = 0;
 ['pointerdown', 'mousedown', 'click', 'change', 'input', 'keydown', 'touchend'].forEach(function(ev){ window.addEventListener(ev, function(){ lastInput = Date.now(); }, true); });
 var known = null;
-function offer(p, bid){
+function offer(p, bid, late){
   if(document.getElementById('gc-est-contract-offer')) return;
+  if(document.querySelector('#gc-jt-co,#gc-sf')){ ST.call(window, function(){ offer(p, bid, true); }, 1500); return; }   /* patch JOBTRAIL: never over the close-out screen */
+  if(late){ var q = ((window._crm && window._crm.projects) || []).find(function(x){ return x && x.id === p.id; }); if(!q || num(q.contract) > 0) return; }
+  var sg = true; try{ var r = window._gcSignFirst && window._gcSignFirst.papers(p.id); sg = !(r && r.ok === false); }catch(e){}
   var ov = document.createElement('div'); ov.id = 'gc-est-contract-offer';
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483500;background:rgba(6,12,20,.6);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif';
-  ov.innerHTML = '<div style="background:#fff;border-radius:12px;max-width:440px;width:100%;padding:18px"><div style="font-size:16px;font-weight:800;margin-bottom:6px">' + esc(p.name || 'Job') + ' is signed</div>'
+  ov.innerHTML = '<div style="background:#fff;border-radius:12px;max-width:440px;width:100%;padding:18px"><div style="font-size:16px;font-weight:800;margin-bottom:6px">' + esc(p.name || 'Job') + (sg ? ' is signed' : ' has no contract amount yet') + '</div>'
     + '<div style="font-size:13px;color:#334155;margin-bottom:12px">Use estimate' + (bid.num ? ' #' + esc(bid.num) : '') + ' (' + money(bid.amount) + (bid.at ? ', saved ' + esc(fmtDay(bid.at)) : '') + ') as the contract?</div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button id="gc-eco-yes" style="background:#166534;color:#fff;border:none;border-radius:7px;padding:9px 14px;font-weight:700;cursor:pointer">Use ' + money(bid.amount) + '</button>'
     + '<button id="gc-eco-no" style="background:#e5e7eb;border:none;border-radius:7px;padding:9px 14px;font-weight:700;cursor:pointer">Not now (type it on the job)</button></div></div>';
@@ -251645,6 +251651,7 @@ function boardHtml(){
       '<input data-df-f="q" placeholder="Find a job…" value="' + esc(UI.q) + '">' +
       (full() && isPm() ? '<label class="gc-df-ck"><input type="checkbox" data-df-f="mine"' + (UI.mine ? ' checked' : '') + '> Only my jobs</label>' : '') +
     '</div>' +
+    (W._gcJobTrail ? W._gcJobTrail.listHtml({ mine: !full() || UI.mine }) : '') +   /* patch JOBTRAIL: jobs with papers missing */
     '<div class="gc-df-list">' + (L.length ? L.slice(0, UI.n).map(function(j){ return jobCard(j); }).join('') + (L.length > UI.n ? '<button type="button" class="gc-df-morebtn" data-df="more">Show ' + Math.min(60, L.length - UI.n) + ' more (' + (L.length - UI.n) + ' left)</button>' : '') : '<div class="gc-df-empty">✓ Nothing missing here.</div>') +
     (leads.length ? '<div class="gc-df-sec"><button type="button" data-df="leads">' + (UI.showLeads ? '▾' : '▸') + ' Leads missing who / source / next step (' + leads.length + ')</button></div>' + (UI.showLeads ? leads.slice(0, 80).map(function(l){ return jobCard(l, true); }).join('') : '') : '') +
     '</div>';
@@ -251719,7 +251726,7 @@ function deskCard(app){
   var title = (pmMode ? '🧾 My jobs — missing data' : '🧾 Missing job data') + ' (' + T.list.length + ')';
   var body = T.list.length ? (pmMode ? '' : '<div class="gc-df-cardsum">' + T.res.needInfo + ' of ' + T.res.checked + ' jobs need info · ' + T.res.top.slice(0, 3).map(function(t){ return esc(t.label) + ' ' + t.count; }).join(' · ') + '</div>') + miniRows(T.top, true)
     : '<div class="gc-ra-empty">✓ ' + (pmMode ? 'Your jobs have what their stage needs.' : 'Every job has what its stage needs.') + '</div>';
-  return '<section class="gc-ra-card" data-card="datafull"><div class="ch"><b>' + title + '</b><button type="button" class="gc-ra-link" data-df-home="board">Open board ›</button></div><div class="cb">' + body + '</div></section>';
+  return '<section class="gc-ra-card" data-card="datafull"><div class="ch"><b>' + title + '</b><button type="button" class="gc-ra-link" data-df-home="board">Open board ›</button></div><div class="cb">' + (W._gcJobTrail ? W._gcJobTrail.homeLine(pmMode) : '') /* patch JOBTRAIL */ + body + '</div></section>';
 }
 function mountDesk(){
   var desk = D.getElementById('gc-ra-desk'); if (!desk || desk.style.display === 'none') return;
@@ -251737,7 +251744,7 @@ function mountField(){
   var app = home.getAttribute('data-ra') || '', pmMode = app === 'pm' || (!full() && isPm());
   if (!full() && !pmMode) return;
   var T = topJobs(3, pmMode); if (!T) return;
-  var h = '<div class="fh-sec gc-df-fsec"><span>🧾 ' + (pmMode ? 'My jobs missing data' : 'Missing job data') + ' (' + T.list.length + ')</span><button type="button" data-df-home="board">Open ›</button></div>' +
+  var h = (W._gcJobTrail ? W._gcJobTrail.homeLine(pmMode) : '') /* patch JOBTRAIL */ + '<div class="fh-sec gc-df-fsec"><span>🧾 ' + (pmMode ? 'My jobs missing data' : 'Missing job data') + ' (' + T.list.length + ')</span><button type="button" data-df-home="board">Open ›</button></div>' +
     (pmMode && T.top.length ? '<div class="gc-df-fmini">' + T.top.map(function(j){ return '<button type="button" data-df-home="board" data-id="' + esc(j.pid) + '"><b>' + esc(j.name || 'Job') + '</b><span>' + esc(j.need.slice(0, 2).map(function(x){ return x.label; }).join(', ') + (j.need.length > 2 ? ' +' + (j.need.length - 2) : '')) + '</span></button>'; }).join('') + '</div>' : '');
   var cur = home.querySelector('.gc-df-fwrap');
   if (cur && cur.__h === h) return;
@@ -252011,7 +252018,7 @@ later(tick, 1500); RI.call(W, tick, 1200);
 W.addEventListener('hashchange', function(){ later(hashCheck, 50); });
 
 W._gcDataFull = {
-  open: open, close: close, all: function(){ return all(true); }, check: checkOne, chip: chipText, fix: openFix,
+  open: open, close: close, all: function(){ return all(true); }, check: checkOne, chip: chipText, fix: openFix, go: openJob /* patch JOBTRAIL */,
   na: function(pid, key, on){ return setNA(pid, key, on !== false); }, pull: function(){ EXTRA.at = 0; return pull(true); },
   state: function(){ var r = all(); return { canSee: canSee(), full: full(), pm: isPm(), me: myName(), checked: r ? r.checked : 0, needInfo: r ? r.needInfo : 0, complete: r ? r.complete : 0, report: EXTRA.report ? { at: EXTRA.report.at, alert: EXTRA.report.alert || null } : null, board: !!boardEl() }; },
   rule: J
@@ -323774,7 +323781,7 @@ function fresh(ctx){
 }
 function fromEst(e){
   var q = clone(e.quick) || {};
-  return { id: s(e.id), pid: s(e.pid), leadId: s(e.leadId), nc: q.nc || { name: '', address: '' }, starter: s(q.starter), paper: s(e.proposalTemplate) || 'std', dirty: false,
+  return { id: s(e.id), pid: s(e.pid), leadId: s(e.leadId), workDone: q.workDone === true, nc: q.nc || { name: '', address: '' }, starter: s(q.starter), paper: s(e.proposalTemplate) || 'std', dirty: false,
     overview: Object.assign({ project: s(e.name), location: s(e.address), to: s(e.client), scope: s(e.scopeSummary) }, q.overview || {}),
     sections: arr(q.sections).map(function(x){ return { trade: s(x.trade), price: s(x.price), own: !!x.own || !arr(x.lines).some(itemOn), lines: arr(x.lines).map(function(l){ var o = { t: s(l.t), v: Array.isArray(l.v) ? l.v.map(s) : [] }; if (l.i && typeof l.i === 'object') o.i = clone(l.i); if (l.h) o.h = 1; if (l.x && typeof l.x === 'object') o.x = clone(l.x); if (l.q && typeof l.q === 'object') o.q = clone(l.q); /* QEQUOTE */ return o; }) }; }),   /* patch ESTANY */
     terms: e.drawPlan && s(e.drawPlan.key) === 'oncomp' ? 'oncomp' : 'draw', due: num(e.payTerms && e.payTerms.days) === 30 ? 30 : 15,   /* patch PAYTERMS2 */
@@ -323910,7 +323917,7 @@ function open(ctx){
   var pid = s(ctx.pid), lead = ctx.lead || leadById(ctx.leadId);
   if (!pid && lead) { var lp = proj(lead.projectId || lead.pid || lead.convertedTo || lead.jobId); if (lp) pid = s(lp.id); }
   var dr = ctx.estId ? estById(ctx.estId) : ctx.sections ? null : draftOf(pid, lead && lead.id);   /* patch DESIGNPRICE: a design's list starts its own estimate */
-  S.cur = dr && dr.quick ? fromEst(dr) : fresh({ pid: pid, leadId: s(lead && lead.id) });
+  S.cur = dr && dr.quick ? fromEst(dr) : fresh({ pid: pid, leadId: s(lead && lead.id) }); if (ctx.done && !(dr && dr.quick)) S.cur.workDone = true;   /* patch JOBTRAIL: made for a job that is already going */
   var o = D.createElement('div'); o.id = 'gc-qe'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'New estimate');
   if (!phone()) o.className = 'desk';
   o.innerHTML = '<div class="in"></div>';
@@ -324138,6 +324145,8 @@ function shortScope(secs){ var a = []; secs.forEach(function(x){ x.lines.forEach
 /* ══ the estimate record (the builder's fields; the form in est.quick) ══ */
 function msOf(p, addr){ try { return !!(W._gcProposalMs && W._gcProposalMs({ pid: s(p && p.id), address: s(addr || (p && (p.address || p.jobAddress))), msInLines: false }, 100).ms); } catch (e) { return false; } }
 function msRate(){ try { return W._gcProposalMs({ msInLines: false, msTaxAdded: true }, 100).rate || 0.035; } catch (e) { return 0.035; } }
+/* patch JOBTRAIL: today's date stays; the estimate says that the work is done already */
+function doneScope(st, t){ t = s(t); return st.workDone && !/already done/i.test(t) ? 'Work already done' + (t ? ': ' + t : '') : t; }
 function build(mode){
   var st = S.cur, p = proj(st.pid), lead = leadById(st.leadId), prev = st.id ? estById(st.id) : null, at = nowIso();
   var ov = st.overview, ms = msOf(p, ov.location), rate = msRate();
@@ -324178,12 +324187,12 @@ function build(mode){
     estimator: s(prev && prev.estimator) || meName(), by: s(prev && prev.by) || meName(), pm: s(p && p.pm) || s(prev && prev.pm) || meName(), pmEmail: s(p && p.pmEmail) || myEmail(),
     status: s(prev && prev.status) || 'Draft', date: s(prev && prev.date) || today(), created: s(prev && prev.created) || today(), createdAt: s(prev && prev.createdAt) || at, firstSavedAt: s(prev && prev.firstSavedAt) || at,
     savedAt: at, updatedAt: at, _isDraft: false,
-    lines: lines, totalCharge: total, quoteTotal: total, scopeSummary: s(ov.scope) || shortScope(secs), scope: { text: scopeText, inc: '', exc: s(st.exc), notes: '' }, scopeText: scopeText,
+    lines: lines, totalCharge: total, quoteTotal: total, scopeSummary: doneScope(st, s(ov.scope) || shortScope(secs)), scope: { text: scopeText, inc: '', exc: s(st.exc), notes: '' }, scopeText: scopeText,
     proposalTemplate: st.paper || 'std', payTerms: payTerms, propTerms: pt,
     drawPlan: st.terms === 'oncomp' ? { key: 'oncomp', _fe: true, by: 'person', at: at /* patch PAYTERMS2 */ } : qp && qp.rows ? { key: qp.key, rows: clone(qp.rows), _fe: !!st.sched, by: st.sched ? 'person' : 'default', auto: !st.sched, at: at } : (prev && prev.drawPlan) || null,   /* patch PAYTERMS */
     jobState: ms ? 'MS' : '', msInLines: ms, settings: Object.assign({}, prev && prev.settings, { jobState: ms ? 'MS' : '', msContractorTax: rate * 100 }),
     source: SRC, quickEst: true, estinHold: mode !== 'send', jobMult: 'mat', useOvr: false,
-    quick: { v: 1, starter: st.starter, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: s(ov.scope) }, sections: secs, total: s(st.total), exc: s(st.exc), deposit: s(st.deposit), margin: s(st.margin), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, review: st.review ? clone(st.review) : null /* patch ESTANY */, at: at, by: meName() }
+    quick: { v: 1, starter: st.starter, workDone: !!st.workDone, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: doneScope(st, ov.scope) }, sections: secs, total: s(st.total), exc: s(st.exc), deposit: s(st.deposit), margin: s(st.margin), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, review: st.review ? clone(st.review) : null /* patch ESTANY */, at: at, by: meName() }
   });
   if (mode === 'send') e.estinNow = true;
   if (!e.pid) delete e.pid;
@@ -338386,7 +338395,7 @@ function tick(){ if (D.hidden) return; try { wrapBadge(); } catch (e) {} try { d
 try { (W.__gcJobPaint = W.__gcJobPaint || []).push(function(){ try { decoBars(); deskCard(); } catch (e) {} }); } catch (e) {}
 SI.call(W, tick, 2000); later(tick, 700);   /* the page only — nothing here reaches the cloud */
 W._gcCloseout = { open: open, items: items, rows: function(){ return ROWS.map(function(r){ return { k: r.k, l: r.l }; }); }, finished: finished, nearDone: nearDone, contacts: contacts, classify: classify,
-  combined: function(pid, keys){ var L = S.items.filter(function(it){ return keys ? keys.indexOf(it.key) >= 0 : it.att; }); return combined(pid, L); }, generate: generate, state: function(){ return S; } };
+  combined: function(pid, keys){ var L = keys && keys[0] && keys[0].key ? keys : /* patch JOBTRAIL: the papers themselves, from the close-out screen */ S.items.filter(function(it){ return keys ? keys.indexOf(it.key) >= 0 : it.att; }); return combined(pid, L); }, generate: generate, state: function(){ return S; } };
 try { console.log('[GC] 📦 Closeout documents on the job (patch CLOSEOUT) — _gcCloseout.open(pid)'); } catch (e) {}
 })(window);
 </script>
@@ -366434,5 +366443,8 @@ W._gcMktMeet = { when: function(x){ return K.long(x.date) + ' at ' + K.clock(x.t
 later(function(){ try { member(); } catch (e) {} }, 4000);
 })(window, document);
 </script>
-<script src="signfirst.js"></script>   <!-- patch SIGNFIRST: Not signed yet, on the page --><!-- /MKTMEET --><!-- /BESTTIME -->
+<script src="signfirst.js"></script>   <!-- patch SIGNFIRST: Not signed yet, on the page -->
+<!-- __GC_PATCH_JOBTRAIL__ (owner 12/28): lead, estimate, signature, invoices and expenses on every job; "Close out job" -->
+<script src="jobtrail-core.js"></script>   <!-- the rule (netlify/functions/_lib/jobtrail.js is the same file) -->
+<script src="jobtrail.js" id="gc-patch-jobtrail"></script><!-- /MKTMEET --><!-- /BESTTIME -->
 <style id="gc-patch-estpaste-css">/* patch ESTPASTE: Add line item — Category and Unit cost show the whole word / number */@media(min-width:1000px){html #gc-est-overlay #add-line-form>div:has(>.f>#nl-cat){grid-template-columns:minmax(200px,2fr) 124px 166px 112px 150px 146px!important}}@media(min-width:600px) and (max-width:999px){html #gc-est-overlay #add-line-form>div:has(>.f>#nl-cat){grid-template-columns:repeat(3,minmax(0,1fr))!important}}#gc-est3-acts [data-a=bring]{white-space:nowrap}@media(max-width:760px){html #gc-est-overlay .elm input.li[onchange*="'qty'"]{width:104px!important}}</style>

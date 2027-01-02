@@ -111,6 +111,7 @@ async function stop(D, data, p, r){
   if (!(D.amount(r) > 0) || r.needsAmount === true) return { noAmount: true, error: 'Type the amount on invoice ' + no + ' first.' };
   if (D.paid(r) || D.balance(r) <= 0) return { paid: true, error: 'Invoice ' + no + ' is already paid. Nothing to send.' };
   const cw = D.coWaitOf(data, r); if (cw || require('./invhold.js').workWait(data, r)) return { coWait: true, error: 'The change-order work is not marked done yet, so invoice ' + no + ' waits. Mark the work done, then press Send.' };
+  { const tn = await require('./jobtrail-srv.js').finalStop(data, p, r, D.kvRead || require('../portal.js')._core.kvRead); if (tn) return tn; }   /* patch JOBTRAIL: a final invoice needs the job's papers and the expenses check */
   const hd = await D.holdForItem({ meta: { invoiceId: s(r.id) } }, data); if (hd && hd.active) return { held: true, error: D.holdSay(hd) };
   if (!D.jaAllows(data, p, 'invoiceEmail')) return { off: 'invoiceEmail', error: 'Invoice messages are turned off for this job (job → Automations). Turn them on, then press Send.' };
   let rr = null; try { const v = await D.buildView(data, p, { noGateQueue: true }); rr = await require('./custreach.js').routeFor(data, p, 'invoice', { email: s(v.customer.email), phone: s(v.customer.phone), hand: true }); } catch (e) { rr = null; }

@@ -66,7 +66,7 @@ ok(ok2.ok && ok2.final && ok2.patch && ok2.patch.status === 'completed', 'paid i
 console.log('D. the page wiring');
 const pmc = fs.readFileSync(path.join(ROOT, 'pmcloseout.js'), 'utf8'), core = fs.readFileSync(path.join(ROOT, 'payreview-core.js'), 'utf8');
 ok(core === fs.readFileSync(path.join(ROOT, 'netlify/functions/_lib/payreview.js'), 'utf8'), '/payreview-core.js is the same file as the server\'s');
-ok(/guardSave\(PREV, list, [^)]*moneyOf\)/.test(pmc) && /money: CORE\.moneyOpen/.test(pmc), 'pmcloseout.js passes the money rule to every jobs-list save and to the closeout card');
+ok(/guardSave\(PREV, list, [^)]*moneyOf(, trailOf)?\)/.test(pmc) && /money: CORE\.moneyOpen/.test(pmc), 'pmcloseout.js passes the money rule to every jobs-list save and to the closeout card');
 ok(/Open invoices/.test(pmc) && /✅ Mark completed/.test(pmc) && !/\balert\(|confirm\(|prompt\(/.test(pmc.replace(/\/\*[\s\S]*?\*\//g, '')), 'a non-blocking message with a link to the invoices; "✅ Mark completed" once paid; no pop-ups');
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
