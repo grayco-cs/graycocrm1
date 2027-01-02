@@ -6,7 +6,7 @@
    A row says its name, one short status and, in amber words, what needs a person. Closed the first time; what a person opened stays open for that
    person on this device (local storage). Anything that jumps to something inside a closed group opens it first.
    The phone's own job screens are not touched. No timers that call the cloud.
-   API: window._gcFold = { isOpen(key), set(key, on), reveal(el), paint() }, window._gcEdFold(key, e, z, element) */
+   API: window._gcRowFold = { isOpen(key), set(key, on), reveal(el), paint() }, window._gcEdFold(key, e, z, element) */
 (function(W){
 'use strict';
 if (W.__GC_PATCH_JOBFOLD__) return; W.__GC_PATCH_JOBFOLD__ = true;
@@ -188,6 +188,6 @@ W._gcEdFold = function(key, e, z, kid){
       Array.isArray(kid) ? e.jsxs('div', { className: 'gcf-body', children: kid }) : e.jsx('div', { className: 'gcf-body', children: kid })] });
   } catch (x) { return Array.isArray(kid) ? e.jsxs('div', { style: { display: 'contents' }, children: kid }) : kid; }
 };
-W._gcFold = { isOpen: isOpen, set: function(k, on){ set(k, on); paint(); }, reveal: reveal, paint: paint };
+W._gcRowFold = { isOpen: isOpen, set: function(k, on){ set(k, on); paint(); }, reveal: reveal, paint: paint };
 paint();
 })(window);

@@ -14139,7 +14139,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.655-2027-01-02-r412 -->
+<!-- GrayCo CRM Build: 33.655-2027-01-02-r413 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -15129,7 +15129,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.655-2027-01-02-r412");
+  console.log("[GC] Build 33.655-2027-01-02-r413");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -15177,7 +15177,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.655-2027-01-02-r412"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.655-2027-01-02-r413"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -83054,7 +83054,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
         if(pg.id==='_approvals'){ if(window._gcOpenPmApprovals) window._gcOpenPmApprovals(); return; }
         if(pg.id==='_jobinfo'){ if(window._gcOpenJobProfile) window._gcOpenJobProfile(); return; }
         if(pg.id==='_invoices'){ if(window._gcFieldInvoice) window._gcFieldInvoice(); return; }
-        if(pg.id==='_contracts'){ if(window._gcFieldDocs) window._gcFieldDocs('contract'); return; }
+        if(pg.id==='_contracts'){ if(window._gcFieldDocList) window._gcFieldDocList('contract'); return; }
         if(window._setView) window._setView(pg.id);
         highlight(pg.id);
       };
@@ -84692,7 +84692,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
   };
 
   // Field: open contracts / estimates / documents for a job
-  window._gcFieldDocs = function(kind){
+  window._gcFieldDocList = function(kind){
     // kind: 'contract' | 'estimate' | 'all'
     var projects=(window._crm&&window._crm.projects)||[];
     var docs=[]; try{ docs=(window._crm&&window._crm.projectDocs)||[]; }catch(e){}
@@ -363862,7 +363862,7 @@ else root._gcApKind = API;
    A row says its name, one short status and, in amber words, what needs a person. Closed the first time; what a person opened stays open for that
    person on this device (local storage). Anything that jumps to something inside a closed group opens it first.
    The phone's own job screens are not touched. No timers that call the cloud.
-   API: window._gcFold = { isOpen(key), set(key, on), reveal(el), paint() }, window._gcEdFold(key, e, z, element) */
+   API: window._gcRowFold = { isOpen(key), set(key, on), reveal(el), paint() }, window._gcEdFold(key, e, z, element) */
 (function(W){
 'use strict';
 if (W.__GC_PATCH_JOBFOLD__) return; W.__GC_PATCH_JOBFOLD__ = true;
@@ -364044,7 +364044,7 @@ W._gcEdFold = function(key, e, z, kid){
       Array.isArray(kid) ? e.jsxs('div', { className: 'gcf-body', children: kid }) : e.jsx('div', { className: 'gcf-body', children: kid })] });
   } catch (x) { return Array.isArray(kid) ? e.jsxs('div', { style: { display: 'contents' }, children: kid }) : kid; }
 };
-W._gcFold = { isOpen: isOpen, set: function(k, on){ set(k, on); paint(); }, reveal: reveal, paint: paint };
+W._gcRowFold = { isOpen: isOpen, set: function(k, on){ set(k, on); paint(); }, reveal: reveal, paint: paint };
 paint();
 })(window);
 </script>
