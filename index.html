@@ -77595,11 +77595,18 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     return a;
   }
 
-  function dedupeArray(arr, pick){
+  /* patch TWOBUYS: costs on two different jobs, or with two different receipt numbers, are two purchases */
+  function apartCosts(a, b){
+    if(a.id!=null && a.id!=='' && String(a.id)===String(b.id)) return false;
+    if(a.pid && b.pid && String(a.pid)!==String(b.pid)) return true;
+    return !!(window._gcTwoBuys && window._gcTwoBuys(a, b));
+  }
+  function dedupeArray(arr, pick, costs){
     if(!Array.isArray(arr)) return {out:arr, removed:0, losers:[]};
     var choose=pick||better, best={}, order=[], removed=0, losers=[];
     arr.forEach(function(r){
       var k=moneyKey(r);
+      if(costs && k && k.indexOf('sig:')===0){ var k0=k, n=1; while(best[k] && apartCosts(best[k], r)) k=k0+'#'+(++n); }   /* patch TWOBUYS */
       if(k===null){ order.push(r); return; }         // unkeyable — leave as-is
       if(!best[k]){ best[k]=r; order.push(k); }
       else { var w=choose(best[k], r); losers.push({row:(w===r?best[k]:r), key:k}); best[k]=w; removed++; } // merge: keep the better row
@@ -77655,7 +77662,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
       try{
         var exps = await window.idbGet('expenses');
         if(Array.isArray(exps) && exps.length){
-          var r1 = dedupeArray(exps);
+          var r1 = dedupeArray(exps, null, true);   /* patch TWOBUYS */
           if(r1.removed<1) LAST.expenses='';
           if(r1.removed>0 && cameBack('expenses', r1.losers)) held=true;
           else if(r1.removed>0){
@@ -118845,6 +118852,24 @@ function expSig(e){
   return ['exp', pid, what, day].join('|');
 }
 window._gcDupSignature = function(row, kind){ return kind==='inv' ? invSig(row) : expSig(row); };
+/* patch TWOBUYS: two costs that each carry their own number of the same kind, and the numbers differ, are two purchases */
+var OWN_NO=['receiptNo','ticketNo','orderNo','invNum','invNo','invoiceNumber','checkNo'];
+function ownNo(v){ return low(v).replace(/[^a-z0-9]/g,'').replace(/^0+/,''); }
+function twoBuys(a,b){
+  var differ=false, i, x, y;
+  for(i=0;i<OWN_NO.length;i++){ x=ownNo(a&&a[OWN_NO[i]]); y=ownNo(b&&b[OWN_NO[i]]); if(x&&y){ if(x===y) return false; differ=true; } }
+  return differ;
+}
+window._gcTwoBuys = twoBuys;
+function parted(by){                                     // a pile of look-alikes → one pile per purchase
+  var out={};
+  Object.keys(by).forEach(function(sig){
+    var piles=[];
+    by[sig].forEach(function(r){ var p=piles.filter(function(l){ return !l.some(function(z){ return twoBuys(z,r); }); })[0]; if(p) p.push(r); else piles.push([r]); });
+    piles.forEach(function(l,i){ out[i? sig+'#'+(i+1) : sig]=l; });
+  });
+  return out;
+}
 
 /* the one worth keeping */
 function score(r){
@@ -118884,6 +118909,7 @@ window._gcFindDuplicates = async function(){
       if(!sig) return;
       (by[sig]=by[sig]||[]).push(r);
     });
+    if(kind!=='inv') by=parted(by);   /* patch TWOBUYS */
     Object.keys(by).forEach(function(sig){
       var rows=by[sig];
       if(rows.length<2) return;
@@ -118929,6 +118955,7 @@ async function mergeStore(storeKey, kind, only){
     if(!sig) return;
     (by[sig]=by[sig]||[]).push(r);
   });
+  if(kind!=='inv') by=parted(by);   /* patch TWOBUYS */
 
   var dropIds={}, replaced={}, removed=0;
   var FIELDS_INV=['pid','po','sub','amt','desc','fileName','fileData','recvDate','status','invNo','address','readAt','readText'];
@@ -119007,7 +119034,7 @@ function screenIncoming(key, incoming, existing){
   existing.forEach(function(r){
     if((key==='invs'||key==='invoices') && window._gcInvOff(r)) return;   /* patch INVVOID: typed again after a void: it is new */
     var sg=sigOfFor(key,r); if(!sg) return;
-    (known[sg]=known[sg]||[]).push(n2(r.amt!=null?r.amt:r.amount));
+    (known[sg]=known[sg]||[]).push({a:n2(r.amt!=null?r.amt:r.amount), r:r});
   });
   var seenIds={};
   existing.forEach(function(r){ var id=String((r&&(r.id||r._id))||''); if(id) seenIds[id]=1; });
@@ -119020,10 +119047,11 @@ function screenIncoming(key, incoming, existing){
     var sg=sigOfFor(key,r);
     if(sg && known[sg]){
       var amt=n2(r&&(r.amt!=null?r.amt:r.amount));
-      var same = known[sg].some(function(a){ return a===amt; });
-      if(amt===0 || same){ dropped++; refusedIn++; return; }     // a copy, adding nothing
+      var inv=(key==='invs'||key==='invoices'), like=known[sg].filter(function(k){ return inv || !twoBuys(k.r,r); });   /* patch TWOBUYS */
+      var same = like.some(function(k){ return k.a===amt; });
+      if(like.length && (amt===0 || same)){ dropped++; refusedIn++; return; }     // a copy, adding nothing
     }
-    if(sg) (known[sg]=known[sg]||[]).push(n2(r&&(r.amt!=null?r.amt:r.amount)));
+    if(sg) (known[sg]=known[sg]||[]).push({a:n2(r&&(r.amt!=null?r.amt:r.amount)), r:r});
     out.push(r);
   });
   if(dropped){
@@ -135018,6 +135046,7 @@ function sameCost(a, b){
   if('EXP-MIG-'+ia===ib || 'EXP-MIG-'+ib===ia) return true;
   if(cents(amtOf(a))!==cents(amtOf(b)) || !cents(amtOf(a))) return false;
   if(a.subInvId && b.subInvId) return a.subInvId===b.subInvId;
+  if(window._gcTwoBuys && window._gcTwoBuys(a,b)) return false;   /* patch TWOBUYS: each its own receipt number */
   if(handEntered(a) && handEntered(b)) return false;                         /* two rows a person typed: never ours to merge */
   if(s(a.pid)!==s(b.pid) || !s(a.pid)) return false;
   if(ymd(a.date)!==ymd(b.date) || !ymd(a.date)) return false;
@@ -135487,7 +135516,7 @@ function collapse(key, list){
     if(kl==='invs'){
       if((isClientLike(r)||isSubInv(r)) && !deadAS(r)) twin=apFind(r, function(x){ return x.id!==r.id && !deadAS(x) && !window._gcInvApart(x, r, true) /* patch INVVOID */ && (isClientLike(x)||isSubInv(x)) && sameInvoice(x, r) && (invNo(x)&&invNo(r) ? true : (s(x.desc)===s(r.desc))); });   /* APPRLAG */
     } else if(kl==='expenses'){
-      twin=deadAS(r) ? null : _find(r, 0, function(x){ return x.id!==r.id && !deadAS(x) && ((x.subInvId && x.subInvId===r.subInvId && isCostRow(x) && isCostRow(r) && cents(amtOf(x))===cents(amtOf(r))) || (!handEntered(x) && !handEntered(r) && isCostRow(x) && isCostRow(r) && x.pid===r.pid && cents(amtOf(x))===cents(amtOf(r)) && ymd(x.date)===ymd(r.date) && nk(x.desc)===nk(r.desc) && nk(party(x))===nk(party(r)) && s(x.type)===s(r.type))); });
+      twin=deadAS(r) ? null : _find(r, 0, function(x){ return x.id!==r.id && !deadAS(x) && ((x.subInvId && x.subInvId===r.subInvId && isCostRow(x) && isCostRow(r) && cents(amtOf(x))===cents(amtOf(r))) || (!handEntered(x) && !handEntered(r) && !(window._gcTwoBuys && window._gcTwoBuys(x,r)) /* patch TWOBUYS */ && isCostRow(x) && isCostRow(r) && x.pid===r.pid && cents(amtOf(x))===cents(amtOf(r)) && ymd(x.date)===ymd(r.date) && nk(x.desc)===nk(r.desc) && nk(party(x))===nk(party(r)) && s(x.type)===s(r.type))); });
     } else if(kl==='gcAcctRegister'){
       if(!collapse._nfDead) collapse._nfDead=new Map();   /* patch NICKFREEZE: once per row per pass (was once per pair) */
       var _nfD=function(x){ var m=collapse._nfDead, v=m.get(x); if(v===undefined){ v=rowDead(kl, x); m.set(x, v); } return v; };
@@ -136171,6 +136200,7 @@ window._gcSweepAllows = function(a, b){
   if(ca!==cb || sa!==sb) return false;
   var na=invNo(a), nb=invNo(b); if(na && nb && na!==nb) return false; /* two different invoice numbers */
   if(a.subInvId && b.subInvId && a.subInvId!==b.subInvId) return false;
+  if(!ca && !sa && window._gcTwoBuys && window._gcTwoBuys(a, b)) return false;   /* patch TWOBUYS: two receipts, each its own number */
   var ra=s(a.srcInvId).replace(/^(EXPENSE_|SUB_|SUPPLIER_)/,''), rb=s(b.srcInvId).replace(/^(EXPENSE_|SUB_|SUPPLIER_)/,'');
   if(ra && rb && ra!==rb && window._gcRegDiffSources(a, b)) return false;
   var da=drawNo(a.desc), db=drawNo(b.desc); if(da && db && da!==db) return false;
